@@ -332,6 +332,7 @@ class SupabaseBackend extends Backend {
             expiresAt: _dt(m['expires_at']),
             bidCount: m['bid_count'] as int,
             myBidId: m['my_bid_id'] as String?,
+            mismatch: m['match_note'] as String?,
           ))
       .toList();
 

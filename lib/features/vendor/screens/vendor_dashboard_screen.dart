@@ -16,7 +16,7 @@ import 'package:partpulse/widgets/ui_helpers.dart';
 import 'active_bids_screen.dart';
 import 'submit_quote_screen.dart';
 
-/// Vendor shell: Home (matching requests) | Bids | Wallet | Switch.
+/// Vendor shell: Home (all customer requests) | Bids | Wallet | Switch.
 class VendorDashboardScreen extends StatefulWidget {
   const VendorDashboardScreen({super.key});
 
@@ -42,7 +42,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    const titles = ['Matching Requests', 'My Bids', 'Wallet'];
+    const titles = ['Customer Requests', 'My Bids', 'Wallet'];
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(
@@ -131,7 +131,7 @@ class _FeedView extends StatelessWidget {
                 SizedBox(height: 10),
                 Text('No open requests', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.text)),
                 SizedBox(height: 4),
-                Text('New requests for your categories will appear here.',
+                Text('New customer requests will appear here.',
                     textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: AppColors.text3)),
               ]),
             )
@@ -227,6 +227,9 @@ class _FeedCard extends StatelessWidget {
         const SizedBox(height: 4),
         Text('${r.vehicle} · ${r.category} · ${r.condition.label}',
             style: TextStyle(fontSize: 12.5, color: AppColors.text3)),
+        if (r.mismatch != null) _Note(text: r.mismatch!, color: AppColors.accentDim, bg: AppColors.yellowBg),
+        if (r.ownDemoRequest)
+          _Note(text: 'Your own request (demo only — live app hides it)', color: AppColors.blue, bg: AppColors.bg),
         const SizedBox(height: 10),
         Row(children: [
           Icon(Icons.location_on_outlined, size: 14, color: AppColors.text3),
@@ -245,4 +248,24 @@ class _FeedCard extends StatelessWidget {
       ]),
     );
   }
+}
+
+class _Note extends StatelessWidget {
+  final String text;
+  final Color color, bg;
+  const _Note({required this.text, required this.color, required this.bg});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+        child: Row(children: [
+          Icon(Icons.info_outline_rounded, size: 14, color: color),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+          ),
+        ]),
+      );
 }

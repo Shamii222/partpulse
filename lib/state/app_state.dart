@@ -51,9 +51,11 @@ class AppState extends ChangeNotifier {
       notifications.where((n) => n.data['role'] == null || n.data['role'] == r.name).toList();
 
   // ------------------------------------------------------------ session
-  Future<void> signInWithGoogle() async {
+  /// Returns a notice to show the user, if any (demo: Google not set up yet).
+  Future<String?> signInWithGoogle() async {
     await backend.signInWithGoogle();
     await loadSession();
+    return backend.takeSignInNotice();
   }
 
   /// Loads profile, roles and store after sign-in or app restart.
@@ -132,6 +134,7 @@ class AppState extends ChangeNotifier {
         myRequests = await backend.myRequests();
       } else {
         vendorStore = await backend.fetchVendorStore();
+        vendorDocs = await backend.fetchVendorDocuments();
         feed = await backend.vendorFeed();
         myBids = await backend.myBids();
       }

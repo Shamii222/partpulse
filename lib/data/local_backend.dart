@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:partpulse/models/countries.dart';
 import 'package:partpulse/models/enums.dart';
 import 'backend.dart';
 import 'models.dart';
+import 'package:partpulse/core/config/env.dart';
 
 /// In-memory backend for demo/testing. Follows the SAME rules as the SQL
 /// functions (50 welcome tokens, 25 per bid, 3-day bid/request window,
@@ -42,16 +45,55 @@ class LocalBackend extends Backend {
   @override
   String? get currentUserId => _signedIn ? 'demo-user' : null;
 
+  String? _signInNotice;
+
+  @override
+  String? takeSignInNotice() {
+    final n = _signInNotice;
+    _signInNotice = null;
+    return n;
+  }
+
+  /// Demo sign-in still opens the real Google account picker, so testers see
+  /// the same screen as the live app. Name and email come from the chosen
+  /// account. If Google sign-in is not configured for this build yet (no
+  /// OAuth client for the app's package + SHA-1), it falls back to a demo
+  /// account so testing can continue.
   @override
   Future<void> signInWithGoogle() async {
-    await Future.delayed(const Duration(milliseconds: 500));
+    GoogleSignInAccount? account;
+    try {
+      final google = GoogleSignIn(
+        scopes: const ['email', 'profile'],
+        serverClientId: Env.googleWebClientId.isEmpty ? null : Env.googleWebClientId,
+      );
+      account = await google.signIn();
+      if (account == null) throw const BackendException('CANCELLED', 'Sign-in cancelled');
+    } on BackendException {
+      rethrow;
+    } catch (e) {
+      debugPrint('Google sign-in unavailable in demo: $e');
+      _signInNotice = 'Google sign-in is not connected yet (one-time Google Cloud setup needed). '
+          'Signed in with a demo account for testing.';
+    }
     _signedIn = true;
-    _profile ??= const UserProfile(id: 'demo-user', email: 'demo.user@gmail.com', fullName: 'Demo User');
+    if (account != null) {
+      final a = account;
+      final p = _profile;
+      _profile = p == null || p.email != a.email
+          ? UserProfile(id: 'demo-user', email: a.email, fullName: a.displayName, avatarUrl: a.photoUrl)
+          : p;
+    } else {
+      _profile ??= const UserProfile(id: 'demo-user', email: 'demo.user@gmail.com', fullName: 'Demo User');
+    }
   }
 
   @override
   Future<void> signOut() async {
     _signedIn = false;
+    try {
+      await GoogleSignIn().signOut();
+    } catch (_) {}
   }
 
   // --------------------------------------------------------------- profile
@@ -155,6 +197,10 @@ class LocalBackend extends Backend {
     _docs.add(d);
     if (_store!.status == VendorStatus.draft || _store!.status == VendorStatus.rejected) {
       _store!.status = VendorStatus.pendingReview;
+      // Demo: a pretend admin approves the document after ~10 seconds.
+      Future.delayed(const Duration(seconds: 10), () {
+        if (_store?.status == VendorStatus.pendingReview) demoApproveStore();
+      });
     }
     return d;
   }
@@ -273,6 +319,27 @@ class LocalBackend extends Backend {
     }
     r.status = RequestStatus.matched;
     r.matchId = matchId;
+    if (bid.ownDemo) {
+      // The tester bid on their own request from vendor mode: give the vendor
+      // side its own match with the customer's contact details.
+      final vendorMatchId = '$matchId-v';
+      bid.matchId = vendorMatchId;
+      final p = _profile!;
+      _matches[vendorMatchId] = MatchContact(
+        otherRole: UserRole.customer,
+        displayName: p.fullName ?? 'Customer',
+        phone: p.phone ?? '',
+        whatsapp: p.phone ?? '',
+        city: p.city ?? '',
+        address: p.address ?? '',
+        verified: true,
+        partName: r.input.partName,
+        agreedPrice: bid.price,
+        currency: bid.currency,
+      );
+      _notify(UserRole.vendor, 'bid_accepted', 'Your bid was accepted!',
+          'The customer accepted your quote for ${r.input.partName}. You can now contact them.');
+    }
     _matches[matchId] = MatchContact(
       otherRole: UserRole.vendor,
       displayName: bid.vendor.name,
@@ -296,23 +363,25 @@ class LocalBackend extends Backend {
   }
 
   // ---------------------------------------------------------------- vendor
+  /// Every open request in the vendor's country (all countries for
+  /// "International" stores). Requests that don't fit the store are still
+  /// listed, with [FeedItem.mismatch] explaining why.
+  /// Demo: the tester's own customer requests are included too, so the whole
+  /// flow can be tried on one phone. (The live app never shows your own request.)
   @override
   Future<List<FeedItem>> vendorFeed() async {
     _requireRole(UserRole.vendor);
     final s = _store;
     if (s == null) return [];
     final now = DateTime.now();
-    return _otherRequests
-        .where((r) =>
-            r.status == RequestStatus.open &&
-            r.expiresAt.isAfter(now) &&
-            (r.country == _country.code || s.input.deliveryRadius == DeliveryRadius.international) &&
-            s.input.categories.contains(r.input.category) &&
-            (s.input.brands.isEmpty || s.input.brands.contains(r.input.make)) &&
-            (r.input.broadcastCity == null ||
-                r.input.broadcastCity == s.input.city ||
-                s.input.deliveryRadius != DeliveryRadius.local))
-        .map((r) {
+    final all = [..._myRequests.map((r) => (r, true)), ..._otherRequests.map((r) => (r, false))];
+    final items = all
+        .where((e) =>
+            e.$1.status == RequestStatus.open &&
+            e.$1.expiresAt.isAfter(now) &&
+            (e.$1.country == _country.code || s.input.deliveryRadius == DeliveryRadius.international))
+        .map((e) {
+      final r = e.$1;
       final mine = _myBids.where((b) => b.requestId == r.id).toList();
       return FeedItem(
         requestId: r.id,
@@ -326,14 +395,45 @@ class LocalBackend extends Backend {
             : '${r.input.broadcastCity ?? 'Nationwide'}, ${countryOf(r.country).name}',
         createdAt: r.createdAt,
         expiresAt: r.expiresAt,
-        bidCount: r.bids.length + mine.length,
+        bidCount: r.bids.where((b) => b.status == BidStatus.pending).length,
         myBidId: mine.isEmpty ? null : mine.first.id,
+        mismatch: _mismatch(s, r),
+        ownDemoRequest: e.$2,
       );
     }).toList()
       ..sort((a, b) {
+        final m = (a.mismatch == null ? 0 : 1) - (b.mismatch == null ? 0 : 1);
+        if (m != 0) return m;
         final u = (b.urgency == Urgency.urgent ? 1 : 0) - (a.urgency == Urgency.urgent ? 1 : 0);
         return u != 0 ? u : b.createdAt.compareTo(a.createdAt);
       });
+    return items;
+  }
+
+  /// Same rules as `vendor_feed().match_note` in the database.
+  String? _mismatch(_Store s, _Req r) {
+    if (!s.input.categories.contains(r.input.category)) {
+      return "Your store doesn't sell ${r.input.category} parts";
+    }
+    if (s.input.brands.isNotEmpty && !s.input.brands.contains(r.input.make)) {
+      return "Your store doesn't list ${r.input.make}";
+    }
+    if (r.input.broadcastCity != null &&
+        r.input.broadcastCity != s.input.city &&
+        s.input.deliveryRadius == DeliveryRadius.local) {
+      return 'Outside your delivery area (${r.input.broadcastCity})';
+    }
+    return null;
+  }
+
+  _Req? _findRequest(String id) {
+    for (final r in _myRequests) {
+      if (r.id == id) return r;
+    }
+    for (final r in _otherRequests) {
+      if (r.id == id) return r;
+    }
+    return null;
   }
 
   @override
@@ -343,8 +443,8 @@ class LocalBackend extends Backend {
       throw const BackendException('VENDOR_NOT_LIVE');
     }
     if (input.price <= 0) throw const BackendException('INVALID_INPUT', 'Price must be greater than 0');
-    final r = _otherRequests.firstWhere((x) => x.id == input.requestId,
-        orElse: () => throw const BackendException('REQUEST_CLOSED'));
+    final r = _findRequest(input.requestId) ?? (throw const BackendException('REQUEST_CLOSED'));
+    final own = _myRequests.contains(r);
     if (r.status != RequestStatus.open || r.expiresAt.isBefore(DateTime.now())) {
       throw const BackendException('REQUEST_CLOSED');
     }
@@ -360,10 +460,19 @@ class LocalBackend extends Backend {
       deliveryTime: input.deliveryTime,
       warrantyMonths: input.warrantyMonths,
       returnPolicy: input.returnPolicy,
-      vendor: _demoVendors.first,
+      vendor: own ? _selfAsVendor() : _demoVendors.first,
       currency: _country.currency,
+      ownDemo: own,
     );
     _myBids.insert(0, bid);
+    r.bids.add(bid);
+
+    if (own) {
+      // Your own request: you accept it yourself from customer mode.
+      _notify(UserRole.customer, 'new_bid', 'New bid received',
+          'A verified vendor sent a quote for ${r.input.partName}.');
+      return;
+    }
 
     // Demo: the (fake) customer accepts your bid after ~15 s so you can try the
     // post-accept contact / WhatsApp flow on the vendor side.
@@ -395,7 +504,8 @@ class LocalBackend extends Backend {
     final now = DateTime.now();
     final out = <MyBid>[];
     for (final b in _myBids) {
-      final r = _otherRequests.firstWhere((x) => x.id == b.requestId);
+      final r = _findRequest(b.requestId);
+      if (r == null) continue;
       final expired = b.status == BidStatus.pending && (b.expiresAt.isBefore(now) || r.expiresAt.isBefore(now));
       if (b.status != BidStatus.accepted && (b.status != BidStatus.pending || expired)) continue;
       out.add(MyBid(
@@ -483,6 +593,11 @@ class LocalBackend extends Backend {
     _DemoVendor('Al-Madina Motors', '+923214445566', 'Lahore', 'Plot 7, Auto market, Lahore', 4.3, 21),
     _DemoVendor('Capital Spares', '+923335557788', 'Islamabad', 'Shop 3, I-9 Markaz, Islamabad', 4.8, 54),
   ];
+
+  _DemoVendor _selfAsVendor() {
+    final i = _store!.input;
+    return _DemoVendor(i.businessName, i.whatsapp, i.city, i.shopAddress, 5.0, 0);
+  }
 
   void _seed() {
     final now = DateTime.now();
@@ -617,6 +732,7 @@ class _Bid {
   late final DateTime expiresAt = createdAt.add(const Duration(days: 3));
   BidStatus status = BidStatus.pending;
   String? matchId;
+  final bool ownDemo;
 
   _Bid({
     required this.id,
@@ -629,6 +745,7 @@ class _Bid {
     required this.returnPolicy,
     required this.vendor,
     this.currency = 'PKR',
+    this.ownDemo = false,
   });
 }
 

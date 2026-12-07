@@ -418,7 +418,8 @@ class _SplashScreenState extends State<SplashScreen>
     setState(() => _signingIn = true);
     try {
       if (!state.isSignedIn) {
-        await state.signInWithGoogle();
+        final notice = await state.signInWithGoogle();
+        if (notice != null && context.mounted) showInfo(context, notice);
       } else {
         await state.loadSession();
       }

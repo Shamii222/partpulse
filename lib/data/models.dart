@@ -274,6 +274,14 @@ class FeedItem {
   final int bidCount;
   final String? myBidId;
 
+  /// null = the request fits this store. Otherwise a short reason shown to the
+  /// vendor, e.g. "Your store doesn't sell Cooling parts". Vendors still see
+  /// every request and may bid anyway after a warning.
+  final String? mismatch;
+
+  /// Demo only: the request was posted by this same user in customer mode.
+  final bool ownDemoRequest;
+
   const FeedItem({
     required this.requestId,
     required this.partName,
@@ -286,6 +294,8 @@ class FeedItem {
     required this.expiresAt,
     required this.bidCount,
     this.myBidId,
+    this.mismatch,
+    this.ownDemoRequest = false,
   });
 }
 

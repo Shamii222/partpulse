@@ -19,6 +19,9 @@ abstract class Backend {
   Future<void> signInWithGoogle();
   Future<void> signOut();
 
+  /// A one-off message to show after sign-in (demo: Google not configured yet).
+  String? takeSignInNotice() => null;
+
   // ---------- profile & roles ----------
   Future<UserProfile?> fetchProfile();
   Future<UserProfile> updateProfile({

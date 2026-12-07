@@ -91,6 +91,41 @@ void main() {
     expect((await b.wallet(UserRole.vendor)).balance, 50);
   });
 
+  test('vendor sees every request (with a note if it does not fit) and, in demo, their own request', () async {
+    final b = await signedIn();
+    await b.activateRole(UserRole.customer);
+    await b.activateRole(UserRole.vendor);
+    await b.saveVendorStore(store); // sells Brake / Electrical / Lighting only
+
+    var feed = await b.vendorFeed();
+    final radiator = feed.firstWhere((f) => f.partName == 'Radiator');
+    expect(radiator.mismatch, contains('Cooling'));
+    expect(feed.first.mismatch, isNull); // fitting requests come first
+
+    await b.createRequest(const NewRequestInput(
+      make: 'Suzuki', model: 'Mehran', year: 2015, category: 'Cooling', partName: 'Water pump',
+      condition: PartCondition.any, urgency: Urgency.normal, broadcastCity: 'Karachi',
+    ));
+    feed = await b.vendorFeed();
+    final own = feed.firstWhere((f) => f.partName == 'Water pump');
+    expect(own.ownDemoRequest, isTrue);
+
+    await b.uploadVendorDocument(type: DocumentType.fbrNtn, fileName: 'ntn.pdf', bytes: Uint8ListStub.empty);
+    await b.demoApproveStore();
+    await b.placeBid(PlaceBidInput(
+        requestId: own.requestId, price: 4200, condition: PartCondition.newPart, availability: 'In Stock',
+        deliveryTime: 'Same day', warrantyMonths: 0, returnPolicy: '7 days'));
+
+    final reqId = (await b.myRequests()).firstWhere((r) => r.partName == 'Water pump').id;
+    final bids = await b.requestBids(reqId);
+    expect(bids.single.price, 4200);
+    await b.acceptBid(bids.single.id);
+
+    final mine = (await b.myBids()).firstWhere((x) => x.requestId == reqId);
+    expect(mine.status, BidStatus.accepted);
+    expect((await b.matchContact(mine.matchId!)).displayName, 'Ali Khan');
+  });
+
   test('verified vendor cannot change WhatsApp or address', () async {
     final b = await signedIn();
     await b.activateRole(UserRole.vendor);

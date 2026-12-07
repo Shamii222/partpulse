@@ -27,11 +27,25 @@ android {
         versionName = flutter.versionName
     }
 
+    // DEMO signing key, kept in the repo on purpose so every build (laptop or
+    // GitHub) has the SAME signature: new APKs install over old ones, and the
+    // SHA-1 can be registered for Google sign-in. Not secret, NOT for the
+    // Play Store — the real upload key is added later (see pending setup).
+    signingConfigs {
+        create("demo") {
+            storeFile = file("partpulse-demo.jks")
+            storePassword = "partpulse-demo"
+            keyAlias = "partpulse-demo"
+            keyPassword = "partpulse-demo"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("demo")
+        }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("demo")
         }
     }
 }

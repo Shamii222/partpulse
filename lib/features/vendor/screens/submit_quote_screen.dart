@@ -9,6 +9,7 @@ import 'package:partpulse/state/app_state.dart';
 import 'package:partpulse/theme/app_theme.dart';
 import 'package:partpulse/widgets/common.dart';
 import 'package:partpulse/widgets/ui_helpers.dart';
+import 'vendor_setup_flow.dart';
 
 /// Send a bid. Costs [AppRules.vendorBidCost] tokens (25). The customer sees
 /// only "Vendor A/B/C" + these terms; your shop address is never shown here.
@@ -68,6 +69,28 @@ class _SubmitQuoteScreenState extends State<SubmitQuoteScreen> {
       if (buy == true && mounted) await showBuyTokensSheet(context, UserRole.vendor);
       return;
     }
+    final mismatch = widget.item.mismatch;
+    if (mismatch != null) {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Not in your store'),
+          content: Text('$mismatch.\n\nYou can still send a bid if you can supply this part, '
+              'or add it to your store so similar requests match next time.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, 'edit'), child: const Text('Edit store')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'bid'), child: const Text('Bid anyway')),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (choice == 'edit') {
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const VendorSetupFlow(editMode: true)));
+        return;
+      }
+      if (choice != 'bid') return;
+    }
     final ok = await runBusy(
       context,
       () => state.placeBid(PlaceBidInput(
@@ -124,6 +147,21 @@ class _SubmitQuoteScreenState extends State<SubmitQuoteScreen> {
                   style: TextStyle(fontSize: 12.5, color: AppColors.text3)),
             ]),
           ),
+          if (r.mismatch != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppColors.yellowBg, borderRadius: BorderRadius.circular(12)),
+              child: Row(children: [
+                Icon(Icons.info_outline_rounded, color: AppColors.accentDim, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text('${r.mismatch}. You can still bid if you can supply it.',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.text, height: 1.35)),
+                ),
+              ]),
+            ),
+          ],
           const SizedBox(height: 20),
           FieldLabel('Your price (${state.country.currency})', required: true),
           AppInput(
