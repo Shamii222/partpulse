@@ -28,9 +28,7 @@ class _CreateRequestFlowState extends State<CreateRequestFlow> {
 
   // Part selection
   String? _selectedCategory;
-  final _partSearchCtrl = TextEditingController();
   String? _selectedPart;
-  List<String> _filteredParts = [];
 
   // Other fields
   PartCondition _condition = PartCondition.any;
@@ -40,28 +38,6 @@ class _CreateRequestFlowState extends State<CreateRequestFlow> {
 
   List<String> get _availableModels =>
     _selectedMake != null ? (mockModels[_selectedMake] ?? []) : [];
-
-  @override
-  void initState() {
-    super.initState();
-    _filteredParts = mockPartSuggestions;
-    _partSearchCtrl.addListener(_filterParts);
-  }
-
-  @override
-  void dispose() {
-    _partSearchCtrl.dispose();
-    super.dispose();
-  }
-
-  void _filterParts() {
-    final query = _partSearchCtrl.text.toLowerCase();
-    setState(() {
-      _filteredParts = mockPartSuggestions
-          .where((part) => part.toLowerCase().contains(query))
-          .toList();
-    });
-  }
 
   void _nextStep() {
     hideKeyboard();
@@ -259,18 +235,13 @@ class _CreateRequestFlowState extends State<CreateRequestFlow> {
           const SizedBox(height: 12),
 
           // Part Search with Autocomplete
-          _SearchField(
+          SearchPickerField(
             label: 'Part Name *',
-            controller: _partSearchCtrl,
-            hintText: 'Search and select a part...',
-            suggestions: _filteredParts,
-            selectedValue: _selectedPart,
-            onSuggestionSelected: (value) {
-              setState(() {
-                _selectedPart = value;
-                _partSearchCtrl.text = value;
-              });
-            },
+            value: _selectedPart,
+            items: mockPartSuggestions,
+            hint: 'Select a part',
+            allowCustom: true, // part not in the list? type it and tap "Use"
+            onChanged: (value) => setState(() => _selectedPart = value),
           ),
           const SizedBox(height: 20),
 
@@ -355,7 +326,7 @@ class _CreateRequestFlowState extends State<CreateRequestFlow> {
 // ============================================================
 // SEARCHABLE DROPDOWN WIDGET
 // ============================================================
-class _SearchableDropdown extends StatefulWidget {
+class _SearchableDropdown extends StatelessWidget {
   final String label;
   final String? value;
   final List<String> items;
@@ -371,141 +342,16 @@ class _SearchableDropdown extends StatefulWidget {
   });
 
   @override
-  State<_SearchableDropdown> createState() => _SearchableDropdownState();
-}
-
-class _SearchableDropdownState extends State<_SearchableDropdown> {
-  late TextEditingController _searchCtrl;
-  late FocusNode _focusNode;
-  bool _showOptions = false;
-  late List<String> _filteredItems;
-
-  @override
-  void initState() {
-    super.initState();
-    _searchCtrl = TextEditingController();
-    _focusNode = FocusNode();
-    _filteredItems = widget.items;
-    _focusNode.addListener(_onFocusChange);
-  }
-
-  @override
-  void didUpdateWidget(_SearchableDropdown oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _filteredItems = widget.items;
-  }
-
-  void _onFocusChange() {
-    setState(() => _showOptions = _focusNode.hasFocus);
-  }
-
-  void _filterItems(String query) {
-    setState(() {
-      if (query.isEmpty) {
-        _filteredItems = widget.items;
-      } else {
-        _filteredItems = widget.items
-            .where((item) => item.toLowerCase().startsWith(query.toLowerCase()))
-            .toList();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final displayValue = widget.value ?? '';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(widget.label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.text2)),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _searchCtrl,
-          focusNode: _focusNode,
-          enabled: widget.enabled,
-          onChanged: _filterItems,
-          decoration: InputDecoration(
-            hintText: displayValue.isEmpty ? 'Type to search...' : displayValue,
-            hintStyle: TextStyle(color: AppColors.text3),
-            filled: true,
-            fillColor: widget.enabled ? AppColors.surface : AppColors.text.withValues(alpha: 0.05),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: AppColors.border),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: AppColors.border),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: AppColors.accent, width: 2),
-            ),
-            disabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: AppColors.border),
-            ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            suffixIcon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.text3),
-          ),
-          style: TextStyle(fontSize: 14, color: AppColors.text),
-        ),
-        if (_showOptions && widget.enabled && _filteredItems.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(top: 8),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
-            ),
-            constraints: const BoxConstraints(maxHeight: 200),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: _filteredItems.length,
-              itemBuilder: (context, index) {
-                final item = _filteredItems[index];
-                final isSelected = widget.value == item;
-                return Material(
-                  color: isSelected ? AppColors.accentTint : Colors.transparent,
-                  child: InkWell(
-                    onTap: () {
-                      widget.onChanged?.call(item);
-                      _searchCtrl.clear();
-                      _focusNode.unfocus();
-                      setState(() => _showOptions = false);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            item,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: isSelected ? AppColors.accent : AppColors.text,
-                              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                            ),
-                          ),
-                          if (isSelected)
-                            Icon(Icons.check_rounded, color: AppColors.accent, size: 18),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-      ],
+    final name = label.replaceAll(' *', '').replaceAll(' (Optional)', '').toLowerCase();
+    final cb = onChanged;
+    return SearchPickerField(
+      label: label,
+      value: value,
+      items: items,
+      hint: 'Select $name',
+      disabledHint: 'Select make first',
+      onChanged: enabled && cb != null ? (v) => cb(v) : null,
     );
   }
 }
@@ -556,133 +402,6 @@ class _DropdownField extends StatelessWidget {
             dropdownColor: AppColors.surface,
           ),
         ),
-      ],
-    );
-  }
-}
-
-// ============================================================
-// SEARCH FIELD WITH AUTOCOMPLETE
-// ============================================================
-class _SearchField extends StatefulWidget {
-  final String label;
-  final TextEditingController controller;
-  final String hintText;
-  final List<String> suggestions;
-  final String? selectedValue;
-  final ValueChanged<String> onSuggestionSelected;
-
-  const _SearchField({
-    required this.label,
-    required this.controller,
-    required this.hintText,
-    required this.suggestions,
-    required this.selectedValue,
-    required this.onSuggestionSelected,
-  });
-
-  @override
-  State<_SearchField> createState() => _SearchFieldState();
-}
-
-class _SearchFieldState extends State<_SearchField> {
-  bool _showSuggestions = false;
-  final FocusNode _focusNode = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    _focusNode.addListener(() {
-      setState(() => _showSuggestions = _focusNode.hasFocus);
-    });
-  }
-
-  @override
-  void dispose() {
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(widget.label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.text2)),
-        const SizedBox(height: 8),
-        TextField(
-          controller: widget.controller,
-          focusNode: _focusNode,
-          decoration: InputDecoration(
-            hintText: widget.hintText,
-            hintStyle: TextStyle(color: AppColors.text3),
-            filled: true,
-            fillColor: AppColors.surface,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: AppColors.border),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: AppColors.border),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(color: AppColors.accent, width: 2),
-            ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            suffixIcon: widget.suggestions.isNotEmpty && _showSuggestions
-                ? Icon(Icons.search_rounded, color: AppColors.text3)
-                : null,
-          ),
-          style: TextStyle(fontSize: 14, color: AppColors.text),
-        ),
-        if (_showSuggestions && widget.suggestions.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(top: 8),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
-            ),
-            constraints: const BoxConstraints(maxHeight: 200),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: widget.suggestions.length,
-              itemBuilder: (context, index) {
-                final suggestion = widget.suggestions[index];
-                final isSelected = widget.selectedValue == suggestion;
-                return Material(
-                  color: isSelected ? AppColors.accentTint : Colors.transparent,
-                  child: InkWell(
-                    onTap: () {
-                      widget.onSuggestionSelected(suggestion);
-                      _focusNode.unfocus();
-                      setState(() => _showSuggestions = false);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            suggestion,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: isSelected ? AppColors.accent : AppColors.text,
-                              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                            ),
-                          ),
-                          if (isSelected)
-                            Icon(Icons.check_rounded, color: AppColors.accent, size: 18),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
       ],
     );
   }
