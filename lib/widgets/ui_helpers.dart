@@ -223,3 +223,234 @@ class DemoBanner extends StatelessWidget {
         ),
       );
 }
+
+/// A list field that looks like a dropdown. Tapping it opens a scrollable list
+/// in a bottom sheet. The keyboard does NOT open by itself: it opens only when
+/// the user taps the search box at the top of the list.
+/// [onChanged] == null shows the field disabled (with [disabledHint]).
+/// [allowCustom]: if the typed search isn't in the list, offer "Use “…”".
+class SearchPickerField extends StatelessWidget {
+  final String label;
+  final String? value;
+  final List<String> items;
+  final ValueChanged<String>? onChanged;
+  final String hint;
+  final String? disabledHint;
+  final bool allowCustom;
+
+  const SearchPickerField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.hint = 'Tap to select',
+    this.disabledHint,
+    this.allowCustom = false,
+  });
+
+  bool get _enabled => onChanged != null;
+
+  Future<void> _open(BuildContext context) async {
+    hideKeyboard();
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => _PickerSheet(
+        title: label.replaceAll(' *', ''),
+        items: items,
+        selected: value,
+        allowCustom: allowCustom,
+      ),
+    );
+    hideKeyboard();
+    if (picked != null) onChanged?.call(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasValue = value != null && value!.isNotEmpty;
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: AppColors.border),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.text2)),
+        const SizedBox(height: 8),
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: _enabled ? () => _open(context) : null,
+          child: InputDecorator(
+            isEmpty: false,
+            decoration: InputDecoration(
+              enabled: _enabled,
+              filled: true,
+              fillColor: _enabled ? AppColors.surface : AppColors.text.withValues(alpha: 0.05),
+              border: border,
+              enabledBorder: border,
+              disabledBorder: border,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              suffixIcon: Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.text3),
+            ),
+            child: Text(
+              hasValue ? value! : (_enabled ? hint : (disabledHint ?? hint)),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 14, color: hasValue ? AppColors.text : AppColors.text3),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PickerSheet extends StatefulWidget {
+  final String title;
+  final List<String> items;
+  final String? selected;
+  final bool allowCustom;
+  const _PickerSheet({required this.title, required this.items, required this.selected, required this.allowCustom});
+
+  @override
+  State<_PickerSheet> createState() => _PickerSheetState();
+}
+
+class _PickerSheetState extends State<_PickerSheet> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<String> get _filtered {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return widget.items;
+    final starts = <String>[], contains = <String>[];
+    for (final i in widget.items) {
+      final l = i.toLowerCase();
+      if (l.startsWith(q)) {
+        starts.add(i);
+      } else if (l.contains(q)) {
+        contains.add(i);
+      }
+    }
+    return [...starts, ...contains];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final keyboard = mq.viewInsets.bottom;
+    final maxH = mq.size.height - keyboard - mq.padding.top - 24;
+    final height = (mq.size.height * 0.75).clamp(200.0, maxH < 200 ? 200.0 : maxH);
+    final list = _filtered;
+    final typed = _query.trim();
+    final showCustom = widget.allowCustom &&
+        typed.isNotEmpty &&
+        !widget.items.any((i) => i.toLowerCase() == typed.toLowerCase());
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: SizedBox(
+        height: height,
+        child: Column(children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(color: AppColors.border, borderRadius: BorderRadius.circular(2)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
+            child: Row(children: [
+              Expanded(
+                child: Text('Select ${widget.title}',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.text)),
+              ),
+              IconButton(
+                icon: Icon(Icons.close_rounded, color: AppColors.text2),
+                onPressed: () => Navigator.pop(context),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: TextField(
+              controller: _search,
+              autofocus: false, // keyboard only when the user taps here
+              textInputAction: TextInputAction.search,
+              onChanged: (v) => setState(() => _query = v),
+              onSubmitted: (_) => hideKeyboard(),
+              style: TextStyle(fontSize: 14, color: AppColors.text),
+              decoration: InputDecoration(
+                hintText: 'Search…',
+                hintStyle: TextStyle(color: AppColors.text3),
+                prefixIcon: Icon(Icons.search_rounded, color: AppColors.text3),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: Icon(Icons.clear_rounded, color: AppColors.text3),
+                        onPressed: () => setState(() {
+                          _search.clear();
+                          _query = '';
+                        }),
+                      ),
+                filled: true,
+                fillColor: AppColors.surface,
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: AppColors.border),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: AppColors.border),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: list.isEmpty && !showCustom
+                ? Center(child: Text('No match', style: TextStyle(color: AppColors.text3)))
+                : ListView.builder(
+                    // scrolling closes the keyboard, never the list
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.only(bottom: 16),
+                    itemCount: list.length + (showCustom ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (showCustom && index == 0) {
+                        return ListTile(
+                          leading: Icon(Icons.add_rounded, color: AppColors.accent),
+                          title: Text('Use “$typed”',
+                              style: TextStyle(color: AppColors.accent, fontWeight: FontWeight.w700)),
+                          onTap: () => Navigator.pop(context, typed),
+                        );
+                      }
+                      final item = list[index - (showCustom ? 1 : 0)];
+                      final sel = item == widget.selected;
+                      return ListTile(
+                        tileColor: sel ? AppColors.accentTint : null,
+                        title: Text(item,
+                            style: TextStyle(
+                                color: sel ? AppColors.accent : AppColors.text,
+                                fontWeight: sel ? FontWeight.w700 : FontWeight.w400)),
+                        trailing: sel ? Icon(Icons.check_rounded, color: AppColors.accent) : null,
+                        onTap: () => Navigator.pop(context, item),
+                      );
+                    },
+                  ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
